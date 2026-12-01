@@ -7,7 +7,7 @@ from swarm_gpt.core.agent_b.function_node import FunctionNode
 
 _GENERATED_YAML_PATH = Path(__file__).resolve().parents[2] / "data/prompt_generated_primitives.yaml"
 
-# insert into prompts_no_music.yaml
+
 class _LiteralStr(str):
     pass
 
@@ -45,7 +45,7 @@ def write_descriptions_to_yaml(
 
 
 def _format_entry(node: FunctionNode) -> str:
-    """Format one primitive in prompts_no_music.yaml style."""
+    """Format one primitive in prompt_choreographer.yaml style."""
     defn = node.definition or ""
     param_names = _extract_param_names(defn, node.n_args)
     sig = f"{node.name}({', '.join(param_names)})"
@@ -92,7 +92,6 @@ def write_to_file(nodes: list[FunctionNode], file_path: Path) -> None:
         content = _replace_or_append_function(content, node.name, node.body)
     file_path.write_text(content)
 
-# replace?
 def _replace_or_append_function(content: str, name: str, body: str) -> str:
     """Replace an existing function definition in content, or append if not found."""
     marker = f'\ndef {name}('

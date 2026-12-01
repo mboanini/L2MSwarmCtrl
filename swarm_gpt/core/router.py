@@ -60,7 +60,6 @@ class Router:
 
         routing = "code_generation" if missing else "existing_system"
         result = {"routing": routing, "missing": missing}
-        print(f"[router] '{command}' -> routing={routing}, missing={missing}")
         logger.info("Routing result: %s", result)
         return result
 
@@ -119,10 +118,6 @@ class Router:
         )
         data = json.loads(response.choices[0].message.content)
         parts = data.get("parts", [])
-        for part in parts:
-            primitive = part.get("primitive")
-            status = primitive if primitive else "NOT COVERED"
-            print(f"  [router]   part: '{part.get('command')}' -> {status}  ({part.get('reasoning')})")
         missing = [part["command"] for part in parts if part.get("primitive") is None]
         logger.info("'%s' -> parts: %s -> missing: %s", command, parts, missing)
         return missing

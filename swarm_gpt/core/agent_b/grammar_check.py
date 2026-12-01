@@ -1,7 +1,4 @@
 """Static grammar check using pylint (errors only).
-
-write_staging_file: shared by pipeline.py, code_review.py, debug_function.py.
-check: runs pylint on the staging file and returns a list of error strings.
 """
 import re
 import subprocess

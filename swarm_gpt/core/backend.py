@@ -126,20 +126,8 @@ def self_correct(n_retries: int) -> Callable[[Callable[P, R]], Callable[P, R]]:
     return decorator
 
 
-# ─────────────────────────────────────────────────────────────────────────────
 # Subprocess-based visualizer
-#
-# MuJoCo/OpenGL non supporta reinizializzazione nello stesso processo dopo
-# sim.close(). La soluzione è eseguire ogni sessione del visualizzatore in un
-# NUOVO subprocess figlio che parte da zero.
-#
-# Comunicazione: le splines vengono serializzate con pickle in un file
-# temporaneo che il subprocess legge. Nessun fork (usiamo subprocess.Popen
-# con python -c), quindi non ereditiamo lo stato OpenGL del padre.
-# ─────────────────────────────────────────────────────────────────────────────
 
-# Script Python che gira nel subprocess figlio.
-# Viene passato come stringa a `python -c "..."`.
 _VIZ_SCRIPT = """
 from pathlib import Path
 import json
@@ -160,8 +148,6 @@ output_dir.mkdir(parents=True, exist_ok=True)
 CBF_MODE = payload.get("cbf_mode", "osqp")
 if CBF_MODE not in ("off", "osqp"):
     raise ValueError(f"Unknown CBF mode: {CBF_MODE}")
-ENABLE_CBF = CBF_MODE != "off"
-print(f"[CBF MODE] {CBF_MODE.upper()}", flush=True)
 
 from collections import deque
 import time
@@ -181,31 +167,6 @@ from crazyflow.sim.sim import (
     generate_physics_fn,
     generate_sync_fn,
 )
-
-# ------------for testing------------
-
-def compute_safety_metrics(pos, d_safe=0.20, kz=2.5):
-    # pos: (N, 3), posizioni dei droni in metri
-    n = pos.shape[0]
-    if n < 2:
-        return np.inf, np.inf, 0
-    ii, jj = np.triu_indices(n, k=1)
-
-    diff = pos[ii] - pos[jj]
-
-    # Distanza euclidea
-    distances = np.linalg.norm(diff, axis=1)
-
-    # Stessa barriera utilizzata nel tuo QP
-    q = np.array([1.0, 1.0, 1.0 / kz**2])
-    h = np.sum(q * diff**2, axis=1) - d_safe**2
-
-    return (
-        np.min(h),
-        np.min(distances),
-        np.sum(h < 0),
-    )
-# ------------end------------
 
 
 class CBFSim(Sim):
@@ -348,191 +309,48 @@ swarm_pos = [deque(maxlen=100) for _ in range(sim.n_drones)]
 tstart   = time.time()
 n_steps  = int(duration * sim.control_freq)
 
-# ------------for cbf comparison------------
-safety_times = []
-safety_positions = []
-safety_min_h = []
-safety_min_distance = []
-safety_violations = []
-physics_logs = []
-step_wall_seconds = []
-# ------------
-
-# --- Diagnostica temporanea: misura dove va il tempo reale del loop -------
-spline_time   = 0.0
-step_time     = 0.0
-draw_time     = 0.0
-mjrender_time = 0.0
-sleep_time    = 0.0
-render_count  = 0
-loop_wall_start = time.time()
-# ----------------------------------------------------------------------------
+times, positions = [], []
 
 try:
     for i in range(n_steps):
         ct = i / sim.control_freq
 
-        _t0 = time.perf_counter()
         if i % reference_stride == 0:
             des_pos = np.array([[s(ct) for s in splines[j]] for j in splines])
             des_vel = np.array([[s(ct) for s in vel_splines[j]] for j in splines])
             controls = np.concatenate(
                 (des_pos, des_vel, np.zeros((sim.n_drones, 7))), axis=-1
             )[None, ...]
-        spline_time += time.perf_counter() - _t0
 
-        _t0 = time.perf_counter()
         if i % reference_stride == 0:
             sim.state_control(controls)
         sim.step(sim.freq // sim.control_freq)
         jax.block_until_ready((sim.data, sim.last_cbf_diagnostics))
-        step_wall_seconds.append(time.perf_counter() - _t0)
-        physics_logs.append(jax.tree.map(np.asarray, sim.last_cbf_diagnostics))
-        # ------------ cbf comparison ------------
+
         actual_pos = np.asarray(
             sim.data.states.pos[0]
         ).copy()
 
-        min_h, min_distance, violations = compute_safety_metrics(
-            actual_pos,
-            d_safe=0.20,
-            kz=2.5,
-        )
-        # ------------
-
-        safety_times.append((i + 1) / sim.control_freq)
-        safety_positions.append(actual_pos)
-        safety_min_h.append(min_h)
-        safety_min_distance.append(min_distance)
-        safety_violations.append(violations)
-
-        step_time += time.perf_counter() - _t0
+        times.append((i + 1) / sim.control_freq)
+        positions.append(actual_pos)
 
         if payload.get("render", True) and ((i * fps) % sim.control_freq) < fps:
-            _t0 = time.perf_counter()
             for j, dq in enumerate(swarm_pos):
                 dq.append(np.asarray(sim.data.states.pos[0, j]))
                 draw_line(sim, np.array(dq), rgba=rgbas[j % len(rgbas)], min_size=2, max_size=5)
-            draw_time += time.perf_counter() - _t0
 
-            _t0 = time.perf_counter()
             sim.render()
-            mjrender_time += time.perf_counter() - _t0
 
-            render_count += 1
             dt = ct - (time.time() - tstart)
             if dt > 0:
                 time.sleep(dt)
-                sleep_time += dt
+
 finally:
-    total_wall = time.time() - loop_wall_start
-    print(
-        f"[VIZ TIMING] expected_duration={duration:.2f}s actual_wall={total_wall:.2f}s "
-        f"n_steps={n_steps} renders={render_count} | "
-        f"spline_eval={spline_time:.2f}s sim_step={step_time:.2f}s "
-        f"draw_line={draw_time:.2f}s mj_render={mjrender_time:.2f}s slept={sleep_time:.2f}s",
-        flush=True,
-    )
-
-    # ------------ for cbf comparison ------------
-
-    mode = f"cbf_{CBF_MODE}"
-
-    times = np.asarray(safety_times)
-    positions = np.asarray(safety_positions)
-    min_h = np.asarray(safety_min_h)
-    min_distance = np.asarray(safety_min_distance)
-    violations = np.asarray(safety_violations)
-
-    # Each sample below is one physical step (400 Hz), unlike the 80 Hz traces above.
-    physics = {
-        key: np.concatenate([batch[key] for batch in physics_logs], axis=0)[:, 0]
-        for key in ("positions", "velocities", "nominal_velocities", "steps",
-                    "residual", "threshold", "fallback")
-    } if physics_logs else {}
-    physics_metrics = np.asarray([
-        compute_safety_metrics(p, sim.cbf_d_safe, sim.cbf_kz)
-        for p in physics.get("positions", [])
-    ]).reshape(-1, 3)
-    physics_fields = {f"physics_{key}": value for key, value in physics.items()}
-    physics_fields.update(
-        physics_timestamps=physics.get("steps", np.array([])) / sim.freq,
-        physics_min_h=physics_metrics[:, 0],
-        physics_min_distance=physics_metrics[:, 1],
-        physics_violations=physics_metrics[:, 2].astype(int),
-    )
-    spline_times = np.r_[0.0, physics_fields["physics_timestamps"]]
-    spline_positions = np.stack([
-        np.stack([s(spline_times) for s in axes], axis=-1) for axes in splines.values()
-    ], axis=1)
-    spline_metrics = np.asarray([
-        compute_safety_metrics(p, sim.cbf_d_safe, sim.cbf_kz) for p in spline_positions
-    ])
-
     np.savez_compressed(
-        output_dir / f"{mode}.npz",
-        timestamps=times,
-        positions=positions,
-        min_h=min_h,
-        min_distance=min_distance,
-        violations=violations,
-        enable_cbf=ENABLE_CBF,
-        cbf_mode=CBF_MODE,
-        step_wall_seconds=np.asarray(step_wall_seconds),
-        initial_positions=pos[0],
-        offline_fallback_count=0,  # Retain the log field; there is no offline QP now.
-        spline_timestamps=spline_times,
-        spline_positions=spline_positions,
-        spline_min_h=spline_metrics[:, 0],
-        spline_violations=spline_metrics[:, 2].astype(int),
-        **physics_fields,
+        output_dir / f"cbf_{CBF_MODE}.npz",
+        timestamps=np.asarray(times),
+        positions=np.asarray(positions),
     )
-
-    summary = {
-        "enable_cbf": ENABLE_CBF,
-        "cbf_mode": CBF_MODE,
-        "sim_freq_hz": sim.freq,
-        "reference_freq_hz": reference_freq,
-        "state_freq_hz": sim.control_freq,
-        "spline_min_h": float(np.min(spline_metrics[:, 0])),
-        "spline_samples_with_violations": int(np.sum(spline_metrics[:, 2] > 0)),
-        "cbf_params": {"d_safe": sim.cbf_d_safe, "kz": sim.cbf_kz,
-                       "alpha": sim.cbf_alpha, "tol": sim.cbf_tol,
-                       "fallback": "zero_velocity"},
-        "solver_params": ({"settings": "osqp_defaults"} if CBF_MODE == "osqp" else {}),
-        "physics_num_samples": int(len(physics_metrics)),
-        "fallback_count": int(np.sum(physics.get("fallback", []))),
-        "offline_fallback_count": 0,
-        "physics_min_h": float(np.min(physics_metrics[:, 0])) if len(physics_metrics) else None,
-        "physics_samples_with_violations": int(np.sum(physics_metrics[:, 2] > 0)),
-        "physics_min_distance_m": float(np.min(physics_metrics[:, 1])) if len(physics_metrics) else None,
-        "physics_samples_below_0_20m": int(np.sum(physics_metrics[:, 1] < 0.20)),
-        "step_wall_seconds_total": float(np.sum(step_wall_seconds)),
-        "step_timing_scope": "state_control + five physics steps + diagnostics synchronization; "
-                             "excludes warmup, spline evaluation, rendering and file writes",
-        "num_samples": int(len(times)),
-        "min_h": float(np.min(min_h)) if len(min_h) else None,
-        "min_distance_m": float(np.min(min_distance)) if len(min_distance) else None,
-        "samples_with_violations": int(np.sum(violations > 0)),
-        "total_pair_violations": int(np.sum(violations)),
-    }
-
-    if payload.get("lam") is not None:
-        summary["lam"] = payload["lam"]
-
-    with open(output_dir / f"{mode}_summary.json", "w") as f:
-        json.dump(summary, f, indent=2)
-
-    print(
-        f"[SAFETY] {mode} | "
-        f"min_h={summary['min_h']} | "
-        f"min_distance={summary['min_distance_m']} m | "
-        f"violating_samples={summary['samples_with_violations']} | "
-        f"fallbacks={summary['fallback_count']} | "
-        f"offline_fallbacks={summary['offline_fallback_count']}",
-        flush=True,
-    )
-    # ------------
 
     sim.close()
 """
@@ -586,14 +404,14 @@ class AppBackend:
         
         # Subprocess visualizer state
         self._viz_proc: subprocess.Popen | None = None
-        self._viz_data_path: str | None = None   # path del file pickle temporaneo
+        self._viz_data_path: str | None = None   # temporary pickle file
 
     # Subprocess visualizer helpers 
 
     def _stop_viz(self) -> None:
         """Terminate the visualizer subprocess and clean up the temp file."""
         if self._viz_proc is not None:
-            if self._viz_proc.poll() is None:          # ancora in esecuzione
+            if self._viz_proc.poll() is None:          # still running
                 logger.info("Terminating visualizer subprocess (pid=%d)…", self._viz_proc.pid)
                 self._viz_proc.terminate()
                 try:
@@ -622,7 +440,6 @@ class AppBackend:
             raise ValueError(f"Unknown CBF mode: {cbf_mode}")
         self._stop_viz()
 
-        # Serializza le splines in un file temporaneo (pickle supporta oggetti scipy)
         payload = {
             "splines": {k: list(v) for k, v in splines.items()},
             "settings": dict(self.settings),
@@ -644,12 +461,10 @@ class AppBackend:
 
         self._viz_data_path = tmp_path
 
-        # Lancia un processo Python FRESCO — nessuna eredità del contesto OpenGL
         env = os.environ.copy()
         self._viz_proc = subprocess.Popen(
             [sys.executable, "-c", _VIZ_SCRIPT, tmp_path],
             env=env,
-            # Non bloccare stdout/stderr: lascia che i log appaiano nel terminale
             stdout=None,
             stderr=None,
         )
@@ -658,30 +473,6 @@ class AppBackend:
     # @property
     # def presets(self) -> list[str]:
     #     return [s.name for s in (self.root_path / "swarm_gpt/data/presets").glob("*")]
-
-    # @self_correct(n_retries=2)
-    # def initial_prompt(self, text: str, *, response: str | None = None) -> list[dict[str, str]]:
-    #     logger.info("Generating initial choreography for: %s", text)
-    #     self.choreographer.reset_history()
-    #     prompt = self.choreographer.format_initial_prompt(text)
-
-    #     fixed_response = response is not None
-    #     preset = False
-    #     if response is None:
-    #         response = self.choreographer.generate_choreography(prompt)
-    #     else:
-    #         self.choreographer.messages.append({"role": "assistant", "content": response})
-
-    #     try:
-    #         self.waypoints = self.choreographer.response2waypoints(
-    #             response, strict=self._strict_processing
-    #         )
-    #     except LLMException as e:
-    #         if preset or fixed_response:
-    #             raise RuntimeError("Initial prompt failed") from e
-    #         raise e
-    #     logger.info("Successfully generated choreography")
-    #     return self.choreographer.messages
 
     @self_correct(n_retries=2)
     def initial_prompt(self, text: str, *, response: str | None = None) -> list[dict[str, str]]:
@@ -709,24 +500,6 @@ class AppBackend:
             logger.info("Successfully generated choreography")
             return self.choreographer.messages
         else:
-            # logger.info("Agent2 code generator")
-            # constraints_raw = agent_one.get("constraints", [])
-            # if isinstance(constraints_raw, dict):
-            #     constraints = [
-            #         {
-            #             "name": k, "description": str(v)
-            #         }
-            #         for k, v in constraints_raw.items()
-            #         if v is not None
-            #     ]
-            # else:
-            #     constraints = constraints_raw
-            # print("DEBUG constraints converted:", constraints)
-            # code = self.choreographer.agent2.generate(text, constraints)
-            # self.waypoints = self.choreographer.agent2.code_to_waypoints(
-            #     code, self.choreographer.starting_pos, n_steps=20
-            # )
-            # logger.info("Successfully generated choreography")
 
             missing = agent_one.get("missing", [])
             logger.info("Agent B: generating %d new primitive(s): %s", len(missing), missing)
@@ -743,7 +516,6 @@ class AppBackend:
             register_with_router(nodes, self.choreographer.router)
 
             # run existing system now that the new primitives are available
-            # param "text" to have the original command not just the missings
             prompt = self.choreographer.format_initial_prompt(text)
             response = self.choreographer.generate_choreography(prompt)
             try:
@@ -822,29 +594,19 @@ class AppBackend:
         assert sim_data is not None, "simulate_axswarm returned no data"
 
         t = sim_data["timestamps"][::10]
-        print(
-            f"[DEBUG backend] building splines: t.shape={t.shape} "
-            f"controls.shape={sim_data['controls'].shape}"
-        )
         lam = 0.1
         self.splines.clear()
         for i, drone in self.choreographer.agents.items():
             controls = sim_data["controls"][:, i, :3]
-            print(
-                f"[DEBUG backend] drone {drone} (idx {i}): first controls={controls[0]} "
-                f"last controls={controls[-1]}"
-            )
             self.splines[drone] = [
                 make_smoothing_spline(t, controls[:, j], lam=lam) for j in range(3)
             ]
-        print(f"[DEBUG backend] splines built for drones: {list(self.splines.keys())}")
         self.splines_duration = float(np.max(self.waypoints["time"][:, -1]))
         self._simulated_waypoints = simulated_waypoints
 
         if gui:
             duration = float(t[-1])
-            # Intermediate results (positions, metrics) go to a temporary folder:
-            # the corrected splines are built from the positions of the CBF simulation.
+            # the corrected splines are built from the positions of the cbf sim
             output_dir = Path(tempfile.mkdtemp(prefix="swarmgpt_cbf_"))
 
             # Simulation 1: axswarm trajectories with the CBF safety filter
@@ -984,7 +746,6 @@ class AppBackend:
         """Terminate visualizer subprocess, then reset all session state."""
         logger.info("Resetting backend data for a new command...")
 
-        # Termina il subprocess PRIMA di liberare i dati
         self._stop_viz()
 
         self.waypoints = None

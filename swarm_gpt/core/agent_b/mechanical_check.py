@@ -1,9 +1,4 @@
 """Static AST/tokenize checks for generated motion primitives.
-
-Verifies domain-specific structural rules that pylint cannot catch.
-Run alongside pylint in the static check loop (see pipeline.py).
-The Design interface itself is validated earlier, in design_function.py;
-the returned value is validated by runtime_check.py.
 """
 import ast
 
