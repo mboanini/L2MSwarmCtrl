@@ -782,8 +782,14 @@ def create_ui(backend: AppBackend) -> gr.Blocks:
 
         # deploy
 
+        def deploy_corrected():
+            try:
+                return backend.deploy()
+            except (ValueError, RuntimeError) as exc:
+                raise gr.Error(str(exc)) from exc
+
         deploy_button.click(
-            backend.deploy,
+            deploy_corrected,
             inputs=[],
             outputs=[chatbot],
         )
@@ -801,7 +807,7 @@ def create_ui(backend: AppBackend) -> gr.Blocks:
         RESETABLE_FLOW = [
             command_section,
             user_prompt_input,
-            start_button,
+            start_button,   
             chat_section,
             chatbot,
             refine_panel,
