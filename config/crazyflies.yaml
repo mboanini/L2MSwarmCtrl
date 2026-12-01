@@ -1,27 +1,8 @@
 # crazyswarm2 / crazyflie_ros2 parameter format (ROS 2 Humble)
-# Converted from the ROS 1 crazyflies.yaml + crazyflieTypes.yaml
-#
-# Each key under "robots:" must be a unique name (e.g. cf11, cf12 ...).
-# The id field maps to the last byte of the radio URI (0x0B = 11, etc.).
 
 /crazyflie_server:
   ros__parameters:
-
-  #   # ── Motion capture ────────────────────────────────────────────────────────
-  #   motion_capture_type: "vicon"          # vicon | optitrack | qualisys | vrpn | none
-  #   object_tracking_type: "motionCapture" # motionCapture | libobjecttracker
-  #   motion_capture_host_name: "localhost"
-  #   send_position_only: false
-
-  #   # ── Logging ───────────────────────────────────────────────────────────────
-  #   enable_logging: false
-  #   enable_logging_pose: true
-  #   enable_parameters: true
-  #   genericLogTopics: ["log1"]
-  #   genericLogTopicFrequencies: [10]
-  #   genericLogTopic_log1_Variables: ["stateEstimate.x", "ctrltarget.x"]
-
-    # ── Robot instances ───────────────────────────────────────────────────────
+    # Robot instances
     # named list of all robots
     fileversion: 3
 
@@ -95,7 +76,6 @@
       cf21:
         motion_capture:
           tracking: "librigidbodytracker" # one of "vendor", "librigidbodytracker"
-          # only if enabled; see motion_capture.yaml
           marker: default_single_marker
           dynamics: default
         big_quad: false
@@ -118,7 +98,6 @@
       cf22:
         motion_capture:
           tracking: "vendor" # one of "vendor", "librigidbodytracker"
-          # only if enabled; see motion_capture.yaml
           # marker: default_single_marker
           # dynamics: default
         big_quad: false
@@ -141,7 +120,6 @@
       cf21_mocap_deck:
         motion_capture:
           tracking: "librigidbodytracker" # one of "vendor", "librigidbodytracker"
-          # only if enabled; see motion_capture.yaml
           marker: mocap_deck
           dynamics: default
         big_quad: false
@@ -234,7 +212,7 @@
     #     initial_position: [1.0, 0.5, 0.0]
     #     type: medium
 
-    # # ── Robot types ───────────────────────────────────────────────────────────
+    # # Robot types 
     # robot_types:
     #   medium:
     #     big_quad: true

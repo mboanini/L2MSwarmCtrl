@@ -21,14 +21,10 @@ site
 # ROS2 build artifacts
 install/
 log/
-submodules/vicon_ws/build/
-submodules/vicon_ws/install/
-submodules/vicon_ws/log/
 
 # submodules
 crazyswarm
 axswarm
-vicon_bridge
 catkin_ws
 
 openai_api_key.sh
@@ -36,7 +32,6 @@ swarm_gpt/core/motion_primitives_addition.py
 swarm_gpt/data/prompts_no_music_addition.yaml
 
 submodules/crazyswarm2/crazyflie/deps/crazyflie_tools/
-submodules/vicon_ws/src/motion_capture_tracking/
 
 # submodules
 submodules/crazyswarm2/ros_ws/install/
@@ -47,7 +42,3 @@ submodules/crazyswarm2/ros_ws/build/**
 submodules/crazyswarm2/ros_ws/log/**
 **/COLCON_IGNORE
 **/.built_by
-
-# Generated simulation plots
-deviazione_sicurezza.png
-phase1_*.png
