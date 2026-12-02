@@ -90,6 +90,31 @@ python swarm_gpt/launch.py --model_id="gpt-6-luna"
 ```
 Open the local URL printed in the terminal (usually `http://127.0.0.1:7860`).
 
+## Commands
+#Terminal 1
+
+source /opt/ros/humble/setup.bash
+source ros2_ws/install/setup.bash
+
+cd /data/home/crazyflie/crazyflie-firmware
+make bindings_python
+export PYTHONPATH="$PWD/build:$PYTHONPATH"
+python3 -c "import cffirmware; print(cffirmware.__file__)"
+
+#for simulation
+ros2 launch crazyflie launch.py backend:=sim
+#for deployment
+ros2 launch crazyflie launch.py
+
+#Terminal 2
+
+conda activate ros_env
+source /opt/ros/humble/setup.bash
+source ros2_ws/install/setup.bash
+
+export OPENAI_API_KEY='your-api-key'
+python swarm_gpt/launch.py
+
 ### Using the interface
 
 1. **Describe the behavior** in natural language (e.g. "form a circle, then spiral upward") and
