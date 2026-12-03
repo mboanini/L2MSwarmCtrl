@@ -46,9 +46,5 @@ submodules/crazyswarm2/ros_ws/log/**
 **/COLCON_IGNORE
 **/.built_by
 
-# Generated simulation plots
-deviazione_sicurezza.png
-phase1_*.png
-
 # Experiment recordings (swarm_gpt/recording)
 experiments/
