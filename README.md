@@ -91,6 +91,7 @@ python swarm_gpt/launch.py --model_id="gpt-6-luna"
 Open the local URL printed in the terminal (usually `http://127.0.0.1:7860`).
 
 ## Commands
+```
 #Terminal 1
 
 source /opt/ros/humble/setup.bash
@@ -114,6 +115,7 @@ source ros2_ws/install/setup.bash
 
 export OPENAI_API_KEY='your-api-key'
 python swarm_gpt/launch.py
+```
 
 ### Using the interface
 
