@@ -82,7 +82,7 @@ class Choreographer:
             openai_client=client
         )
         # Load prompts from file
-        prompt = "prompts_prim" if self.use_motion_primitives else "prompts_no_music"
+        prompt = "prompts_prim" if self.use_motion_primitives else "prompt_choreographer"
         with open(Path(__file__).resolve().parents[1] / f"data/{prompt}.yaml", "r") as f:
             self.prompts = yaml.safe_load(f)
         self.load_drone_config(config_file)
@@ -108,15 +108,10 @@ class Choreographer:
         msgs = []
         user_prompt = self._format_initial_user_prompt(user_command)
         msgs.append({"role": "system", "content": self.prompts["system_initial"]})
-        # generated = self._load_generated_primitives_content()
-        # if generated:
-        #     msgs.append({"role": "system", "content": generated})
         msgs.append({"role": "system", "content": user_prompt})
         msgs.append({"role": "user", "content": user_command})
         msgs.append({"role": "system", "content": self.prompts["example"]})
         msgs.append({"role": "system", "content": self.prompts["output_format"]})
-
-        # msgs.append({"role": "assistant", "content": "THINKING:\n- Intent:"})
 
         return msgs
 
@@ -194,11 +189,6 @@ class Choreographer:
         # Convert to cm for LLM compatibility
         starting_pos = [(pos * 100).astype(int).tolist() for pos in self.starting_pos.values()]
         max_speed_cm_s = self.settings["axswarm"]["vel_max"] * 100
-        # `user_initial` also contains many other `{...}` placeholders (e.g. `{drone_id}`,
-        # `{steps}`) that are part of the primitive documentation text, not meant to be
-        # substituted here, so we replace only the specific runtime values instead of calling
-        # `.format()` on the whole string. `{prompt}` is replaced last so the raw user command
-        # can't be mistaken for one of the other placeholders.
         text = (
             self.prompts["user_initial"]
             .replace("{num_drones}", str(self.num_drones))
@@ -257,36 +247,7 @@ class Choreographer:
         logger.debug("Converting LLM output into waypoints")
 
         choreo_steps = self._slice_choreography_from_text(text)
-        num_steps = len(choreo_steps)
-        timestamps = np.arange(1, num_steps + 1) * 0.5
-
-        # if self.use_motion_primitives:
-        #     # choreo = self._response2choreo(text)
-        #     waypoints = self._choreo2waypoints(choreo_steps, timestamps)
-        # else:
-        #     waypoints = self._raw_response2waypoints(text, timestamps)
-
-        # Analisi dei tipi di step presenti
-        cleaned_steps = [content.strip().lstrip("- ").strip() for content in choreo_steps.values()]
-        starts_with_bracket = [content.strip().startswith("[") for content in choreo_steps.values()]
-        all_raw = all(starts_with_bracket)
-        none_raw = not any(starts_with_bracket)
-
-        # CASO 1: Tutto Raw (Coordinate)
-        if all_raw:
-            logger.info("Executing Case 1: Pure Raw Waypoints")
-            waypoints = self._raw_response2waypoints(text, timestamps)
-
-        # CASO 2: Tutto Primitives (Funzioni)
-        elif none_raw:
-            logger.info("Executing Case 2: Pure Motion Primitives: ")
-            print(choreo_steps)
-            waypoints = self._choreo2waypoints(choreo_steps)
-
-        # CASO 3: Ibrido (Il "Mix")
-        # else:
-        #     logger.info("Executing Case 3: Hybrid Output Detected")
-        #     waypoints = self._handle_hybrid_choreography(choreo_steps, timestamps)
+        waypoints = self._choreo2waypoints(choreo_steps)
 
         print(
             f"[DEBUG choreographer] pre-clip pos range (m): "
@@ -296,10 +257,6 @@ class Choreographer:
         waypoints["pos"] = np.clip(waypoints["pos"], self.lim_lower, self.lim_upper)
         if strict:
             self._collision_check(waypoints["pos"])
-        print(
-            f"[DEBUG choreographer] waypoints ready: pos.shape={waypoints['pos'].shape} "
-            f"time.shape={waypoints['time'].shape}"
-        )
         return waypoints
 
     def _response2choreo(self, text: str) -> dict[int, list[str]]:
@@ -395,82 +352,6 @@ class Choreographer:
         pos = np.concatenate((start_pos[:, None, :], positions), axis=1)
         t = np.tile(np.concatenate(([0], timestamps)), (pos.shape[0], 1))
         return {"time": t, "pos": pos, "vel": np.zeros_like(pos), "acc": np.zeros_like(pos)}
-
-    # def _handle_hybrid_choreography(self, choreo_steps: dict, timestamps: NDArray) -> dict:
-    #     # 1. Prepariamo la matrice dei risultati (n_drones, T+1, 3)
-    #     # T+1 perché includiamo la posizione di partenza al tempo 0
-    #     full_pos = np.zeros((self.num_drones, len(timestamps) + 1, 3))
-
-    #     # Inizializziamo il tempo 0 con le posizioni iniziali
-    #     start_pos_meters = np.array(list(self.starting_pos.values()))
-    #     full_pos[:, 0, :] = start_pos_meters
-
-    #     # Posizione corrente per le funzioni (in cm per compatibilità con le tue primitive)
-    #     current_swarm_cm = {i: p.copy() * 100 for i, p in enumerate(start_pos_meters)}
-
-    #     for i, step_idx in enumerate(sorted(choreo_steps.keys())):
-    #         content = choreo_steps[step_idx].strip()
-    #         t_prev = 0 if i == 0 else timestamps[i-1]
-    #         t_curr = timestamps[i]
-
-    #         if content.startswith("[["):
-    #             # --- PARTE RAW ---
-    #             coords = np.array(ast.literal_eval(content), dtype=np.float64) / 100.0
-    #             full_pos[:, i+1, :] = coords
-    #             # Aggiorniamo lo stato corrente per la funzione successiva
-    #             current_swarm_cm = {idx: p * 100 for idx, p in enumerate(coords)}
-    #         else:
-    #             # --- PARTE PRIMITIVE ---
-    #             # Qui usiamo la tua logica esistente: _primitive2waypoints
-    #             # Nota: Devi gestire il nome della funzione e gli argomenti come fai in _choreo2waypoints
-    #             fn_name, args = self._parse_single_primitive(content)
-
-    #             # La tua funzione restituisce la nuova posizione e i waypoint generati
-    #             new_pos_cm, step_waypoints = self._primitive2waypoints(
-    #                 fn_name, args, current_swarm_cm, t_prev, t_curr
-    #             )
-
-    #             # Estraiamo la posizione finale del drone per questo step (convertita in metri)
-    #             for d_id in range(self.num_drones):
-    #                 # step_waypoints[t_curr][d_id] è la posizione calcolata dalla funzione
-    #                 full_pos[d_id, i+1, :] = step_waypoints[t_curr][d_id] / 100.0
-
-    #             current_swarm_cm = new_pos_cm
-
-    #     return {
-    #         "time": np.tile(np.concatenate(([0], timestamps)), (self.num_drones, 1)),
-    #         "pos": full_pos,
-    #         "vel": np.zeros_like(full_pos),
-    #         "acc": np.zeros_like(full_pos)
-    #     }
-
-    # def _parse_single_primitive(self, content: str) -> tuple[str, tuple]:
-    #     """Estrae nome e argomenti da una stringa tipo 'spiral(10, 100)'."""
-    #     try:
-    #         # 1. Pulizia e separazione: 'spiral(10, 100)' -> ['spiral', '10, 100)']
-    #         parts = content.split("(", 1)
-    #         fn_name = parts[0].strip().lower()
-
-    #         # 2. Pulizia degli argomenti: '10, 100)' -> '10, 100'
-    #         raw_args = parts[1].rsplit(")", 1)[0]
-
-    #         # 3. Conversione in tupla Python sicura
-    #         # Aggiungiamo una virgola finale per gestire il caso di un singolo argomento (es. '(100,)')
-    #         fn_args = ast.literal_eval("(" + raw_args + ",)")
-
-    #         # Rimuoviamo la virgola extra se ast l'ha aggiunta a un singolo elemento
-    #         if isinstance(fn_args, tuple) and len(fn_args) > 0:
-    #             # Se l'ultimo elemento è vuoto a causa della nostra virgola forzata, lo togliamo
-    #             # Ma ast.literal_eval di solito gestisce bene (10,)
-    #             pass
-
-    #         return fn_name, fn_args
-
-    #     except Exception as e:
-    #         raise LLMFormatError(
-    #             f"Could not parse motion primitive: '{content}'. "
-    #             f"Ensure it follows the format 'function_name(arg1, arg2)'. Error: {e}"
-    #         )
 
     @staticmethod
     def _slice_choreography_from_text(text: str) -> dict[int, str]:
@@ -629,10 +510,6 @@ class Choreographer:
         if motion_primitives_collection[fn_name]["n_args"] != len(args):
             raise LLMFormatError(f"Wrong number of arguments for {fn_name}")
         limits = {"lower": self.lim_lower, "upper": self.lim_upper}
-        # We need to pass waypoints and swarm_pos because some motion primitives operate on a subset
-        # of drones. Therefore, waypoints could contain positions for only some of the drones.
-        # swarm_pos always tracks the current position of all drones. We also need the dictionary
-        # instead of a list of positions in waypoints to track which drones have been moved.
         swarm_pos, waypoints = fn(args, swarm_pos, tstart, tend, limits)
         return swarm_pos, waypoints
 

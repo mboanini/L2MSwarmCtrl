@@ -1,6 +1,6 @@
-"""Implementation rules shared by the Write and Debug prompts."""
-
 # Code rules shared by the Write and Debug prompts
+
+
 IMPLEMENTATION_RULES = """
 ## Implementation rules
 - Preserve `# n_args: N` and the docstring exactly as given above.

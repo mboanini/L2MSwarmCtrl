@@ -61,7 +61,7 @@ class Pipeline:
         self._reviewer.setup(node)
         self._reviewer.run()
 
-        # Certification: StaticCheck + RuntimeCheck + Debug repairs
+        # Validation: StaticCheck + RuntimeCheck + Debug repairs
         # inferred once, reused; raises TestParamsError if no valid inputs can be inferred
         test_params = prepare_test_params(node.definition, name)
         debug_context = (

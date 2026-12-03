@@ -32,8 +32,6 @@ vicon_bridge
 catkin_ws
 
 openai_api_key.sh
-swarm_gpt/core/motion_primitives_addition.py
-swarm_gpt/data/prompts_no_music_addition.yaml
 
 submodules/crazyswarm2/crazyflie/deps/crazyflie_tools/
 submodules/vicon_ws/src/motion_capture_tracking/

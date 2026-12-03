@@ -28,7 +28,7 @@ CONFIG_FILES = [
     "config/crazyflies.yaml",
     "config/motion_capture.yaml",
     "swarm_gpt/data/router_prompt.yaml",
-    "swarm_gpt/data/prompts_no_music.yaml",
+    "swarm_gpt/data/prompt_choreographer.yaml",
     "swarm_gpt/data/prompts_prim.yaml",
     "pixi.toml",
     "pixi.lock",

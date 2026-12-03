@@ -125,21 +125,8 @@ def self_correct(n_retries: int) -> Callable[[Callable[P, R]], Callable[P, R]]:
 
     return decorator
 
-
-# ─────────────────────────────────────────────────────────────────────────────
 # Subprocess-based visualizer
-#
-# MuJoCo/OpenGL non supporta reinizializzazione nello stesso processo dopo
-# sim.close(). La soluzione è eseguire ogni sessione del visualizzatore in un
-# NUOVO subprocess figlio che parte da zero.
-#
-# Comunicazione: le splines vengono serializzate con pickle in un file
-# temporaneo che il subprocess legge. Nessun fork (usiamo subprocess.Popen
-# con python -c), quindi non ereditiamo lo stato OpenGL del padre.
-# ─────────────────────────────────────────────────────────────────────────────
 
-# Script Python che gira nel subprocess figlio.
-# Viene passato come stringa a `python -c "..."`.
 _VIZ_SCRIPT = """
 from pathlib import Path
 import json
@@ -361,7 +348,7 @@ physics_logs = []
 step_wall_seconds = []
 # ------------
 
-# --- Diagnostica temporanea: misura dove va il tempo reale del loop -------
+# --- Diagnostic -------
 spline_time   = 0.0
 step_time     = 0.0
 draw_time     = 0.0
@@ -665,29 +652,6 @@ class AppBackend:
     # def presets(self) -> list[str]:
     #     return [s.name for s in (self.root_path / "swarm_gpt/data/presets").glob("*")]
 
-    # @self_correct(n_retries=2)
-    # def initial_prompt(self, text: str, *, response: str | None = None) -> list[dict[str, str]]:
-    #     logger.info("Generating initial choreography for: %s", text)
-    #     self.choreographer.reset_history()
-    #     prompt = self.choreographer.format_initial_prompt(text)
-
-    #     fixed_response = response is not None
-    #     preset = False
-    #     if response is None:
-    #         response = self.choreographer.generate_choreography(prompt)
-    #     else:
-    #         self.choreographer.messages.append({"role": "assistant", "content": response})
-
-    #     try:
-    #         self.waypoints = self.choreographer.response2waypoints(
-    #             response, strict=self._strict_processing
-    #         )
-    #     except LLMException as e:
-    #         if preset or fixed_response:
-    #             raise RuntimeError("Initial prompt failed") from e
-    #         raise e
-    #     logger.info("Successfully generated choreography")
-    #     return self.choreographer.messages
 
     @self_correct(n_retries=2)
     def initial_prompt(self, text: str, *, response: str | None = None) -> list[dict[str, str]]:
@@ -715,24 +679,6 @@ class AppBackend:
             logger.info("Successfully generated choreography")
             return self.choreographer.messages
         else:
-            # logger.info("Agent2 code generator")
-            # constraints_raw = agent_one.get("constraints", [])
-            # if isinstance(constraints_raw, dict):
-            #     constraints = [
-            #         {
-            #             "name": k, "description": str(v)
-            #         }
-            #         for k, v in constraints_raw.items()
-            #         if v is not None
-            #     ]
-            # else:
-            #     constraints = constraints_raw
-            # print("DEBUG constraints converted:", constraints)
-            # code = self.choreographer.agent2.generate(text, constraints)
-            # self.waypoints = self.choreographer.agent2.code_to_waypoints(
-            #     code, self.choreographer.starting_pos, n_steps=20
-            # )
-            # logger.info("Successfully generated choreography")
 
             missing = agent_one.get("missing", [])
             logger.info("Agent B: generating %d new primitive(s): %s", len(missing), missing)
@@ -1013,7 +959,6 @@ class AppBackend:
         """Terminate visualizer subprocess, then reset all session state."""
         logger.info("Resetting backend data for a new command...")
 
-        # Termina il subprocess PRIMA di liberare i dati
         self._stop_viz()
 
         self.waypoints = None
