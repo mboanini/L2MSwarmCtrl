@@ -46,5 +46,8 @@ submodules/crazyswarm2/ros_ws/log/**
 **/COLCON_IGNORE
 **/.built_by
 
+# plots
+phase1_*.png
+
 # Experiment recordings (swarm_gpt/recording)
 experiments/

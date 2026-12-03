@@ -1,5 +1,3 @@
-# primitive_validator.py
-
 import re
 from difflib import SequenceMatcher
 from swarm_gpt.core.motion_primitives import motion_primitives
